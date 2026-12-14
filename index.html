@@ -1,7 +1,7 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
-	<title>CanvasExtrudeGeometry — 画布挤成三维</title>
+	<title>CanvasExtrudeGeometry — draw on a canvas, extrude it into 3D</title>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
 	<style>
@@ -30,6 +30,13 @@
 			background-size: 14px 14px; background-position: 0 0, 7px 7px; }
 		#pad { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; touch-action: none; cursor: crosshair; }
 
+		#textRow { margin-top: 8px; }
+		#textInput { display: block; width: 100%; padding: 6px 8px; font: inherit; color: #fff;
+			background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16); border-radius: 6px;
+			outline: none; }
+		#textInput:focus { border-color: rgba(44,201,255,.6); background: rgba(44,201,255,.08); }
+		#textInput::placeholder { color: rgba(255,255,255,.3); }
+
 		.lil-gui.root { --width: 284px; }
 		.lil-gui .controller input { padding-right: 5px; }
 		.lil-gui .controller.number .fill { background: rgba(44, 201, 255, .16); }
@@ -46,14 +53,17 @@
 </head>
 <body>
 	<div id="info">
-		<h1><b>CanvasExtrudeGeometry</b> — 画布挤成三维</h1>
-		<p>画布上画什么、写什么，就挤出什么；颜色不保留，只有白膜几何。</p>
-		<p class="hint">拖动旋转 · 滚轮 / 双指缩放 · 左下角随手画</p>
+		<h1><b>CanvasExtrudeGeometry</b> — draw on a canvas, extrude it into 3D</h1>
+		<p>Whatever you draw or type on the pad is what gets extruded. Colours are dropped, only the white geometry survives.</p>
+		<p class="hint">Drag to orbit · wheel / pinch to zoom · draw in the pad at bottom left</p>
 	</div>
 
 	<div id="padCard">
-		<p class="cap">画布 · 直接画，或用右上「内容」换成别的</p>
+		<p class="cap">Canvas · draw here, or switch Content in the panel</p>
 		<div id="padWrap"><canvas id="pad" width="512" height="512"></canvas></div>
+		<div id="textRow" hidden>
+			<input id="textInput" type="text" value="threejs" placeholder="Type any text…" spellcheck="false" autocomplete="off">
+		</div>
 	</div>
 
 	<div id="stats"></div>
@@ -72,7 +82,7 @@
 		import GUI from 'https://cdn.jsdelivr.net/npm/lil-gui@0.20.0/dist/lil-gui.esm.js';
 		import { CanvasExtrudeGeometry } from './src/CanvasExtrudeGeometry.js';
 
-		// 禁掉浏览器自带缩放：ctrl/⌘ + 滚轮、手势、双击
+		// Block the browser's own zoom: ctrl/cmd + wheel, gestures, double click
 		window.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) e.preventDefault(); }, { passive: false });
 		window.addEventListener('gesturestart', (e) => e.preventDefault());
 		window.addEventListener('dblclick', (e) => e.preventDefault());
@@ -85,7 +95,7 @@
 		const ctx = pad.getContext('2d');
 		ctx.lineCap = ctx.lineJoin = 'round';
 
-		/* ---------- 场景 ---------- */
+		/* ---------- scene ---------- */
 		const renderer = new THREE.WebGLRenderer({ antialias: true });
 		renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 		renderer.setSize(innerWidth, innerHeight);
@@ -109,7 +119,7 @@
 		const key = new THREE.DirectionalLight(0xffffff, 1.7);
 		key.position.set(0.6, 1.2, 1).normalize();
 		scene.add(key);
-		// 近处点光打正面，接近官网 text 示例的布光
+		// A point light close to the front, close to the lighting of the text example on threejs.org
 		const front = new THREE.PointLight(0xffffff, 4.5, 0, 0);
 		front.position.set(0.2, 1.4, 3.2);
 		scene.add(front);
@@ -122,7 +132,7 @@
 		const flatMat = new THREE.MeshPhongMaterial({ color: 0xffffff, flatShading: true, shininess: 40, specular: 0x2a2a2a, side: THREE.DoubleSide });
 		const mirrorMat = new THREE.MeshPhongMaterial({ color: 0xffffff, flatShading: true, transparent: true, opacity: 0.05, depthWrite: false, side: THREE.DoubleSide });
 
-		// 棋盘贴图：用来直观看 UV —— 每块轮廓都应各自铺满一张
+		// Checker map: makes the UVs obvious — every contour should tile its own copy
 		function checkerTexture() {
 			const c = document.createElement('canvas');
 			c.width = c.height = 128;
@@ -140,13 +150,13 @@
 		scene.add(group);
 		let mesh = null, mirror = null, framedRev = -1, contentRev = 0;
 
-		/* ---------- 参数 ---------- */
+		/* ---------- parameters ---------- */
 		const p = {
-			mode: '画笔',
+			mode: 'Brush',
 			brush: 14,
 			font: 120,
 			text: 'threejs',
-			source: '组合',
+			source: 'Combo',
 			size: 1.6,
 			depth: 0.16,
 			bevel: 0.004,
@@ -159,7 +169,6 @@
 			tex: false,
 			tint: false,
 			reflect: true,
-			auto: true,
 			spin: true
 		};
 
@@ -167,66 +176,69 @@
 
 		const gui = new GUI({ title: 'CanvasExtrudeGeometry' });
 
-		const fPad = gui.addFolder('画布');
-		// 文本框只跟着「文字」出现
-		function syncTextCtrl() {
-			if (textCtrl) textCtrl.show(p.source === '文字');
+		const fPad = gui.addFolder('Canvas');
+		// The text row under the pad is the only place the string is edited
+		const textRow = $('textRow'), textInput = $('textInput');
+		let textTick = 0;
+		function syncTextRow() {
+			textRow.hidden = p.source !== 'Text';
+			textInput.value = p.text;
 		}
-		fPad.add(p, 'mode', ['画笔', '橡皮']).name('画具').onChange((v) => { mode = v === '橡皮' ? 'eraser' : 'brush'; });
-		fPad.add(p, 'brush', 4, 90, 1).name('笔粗 px');
-
-		// 内容：文字或某个图形；选中文字时才多出输入框，切换即清空画布重画
-		let textCtrl = null, textTimer = 0;
-		fPad.add(p, 'source', ['组合', '文字', '齿轮', '圆环', '五角星', '闪电', '心形', '箭头', '笑脸']).name('内容').onChange(stamp);
-		textCtrl = fPad.add(p, 'text').name('文字').onChange(() => {
-			if (p.source !== '文字') return;
-			clearTimeout(textTimer);
-			textTimer = setTimeout(stamp, 400);
+		textInput.addEventListener('input', () => {
+			p.text = textInput.value;
+			clearTimeout(textTick);
+			textTick = setTimeout(stamp, 300);
 		});
-		syncTextCtrl();
-		fPad.add(p, 'font', 24, 220, 1).name('字号 / 图形尺寸').onChange(() => {
-			if (p.source === '文字') { clearTimeout(textTimer); textTimer = setTimeout(stamp, 300); }
+
+		fPad.add(p, 'mode', ['Brush', 'Eraser']).name('tool').onChange((v) => { mode = v === 'Eraser' ? 'eraser' : 'brush'; });
+		fPad.add(p, 'brush', 4, 90, 1).name('brush px');
+
+		// Content: text or one of the preset shapes; switching clears the pad and redraws
+		fPad.add(p, 'source', ['Combo', 'Text', 'Gear', 'Ring', 'Star', 'Bolt', 'Heart', 'Arrow', 'Smile'])
+			.name('content')
+			.onChange(() => { syncTextRow(); stamp(); });
+		fPad.add(p, 'font', 24, 220, 1).name('size / shape scale').onChange(() => {
+			if (p.source === 'Text') { clearTimeout(textTick); textTick = setTimeout(stamp, 300); }
 			else stamp();
 		});
 
-		const fGeo = gui.addFolder('CanvasExtrudeGeometry 参数');
+		const fGeo = gui.addFolder('Geometry');
 		const geoOn = () => { if (bevelSegCtrl) bevelSegCtrl.show(p.bevel > 0); schedule(160); };
-		fGeo.add(p, 'size', 0.4, 3, 0.05).name('尺寸 size').onChange(geoOn);
-		fGeo.add(p, 'depth', 0, 0.6, 0.01).name('厚度 depth').onChange(geoOn);
-		fGeo.add(p, 'bevel', 0, 0.02, 0.001).name('倒角 bevel').onChange(geoOn);
-		const bevelSegCtrl = fGeo.add(p, 'bevelSegments', 1, 8, 1).name('倒角段 bevelSegments').onChange(geoOn);
-		fGeo.add(p, 'smooth', 0, 3, 1).name('平滑 smooth').onChange(geoOn);
-		fGeo.add(p, 'simplify', 0, 2, 0.05).name('简化 simplify').onChange(geoOn);
-		fGeo.add(p, 'threshold', 0.05, 0.95, 0.05).name('阈值 threshold').onChange(geoOn);
-		fGeo.add(p, 'precision', 128, 1024, 32).name('光栅 precision').onChange(geoOn);
-		fGeo.add(p, 'tint').name('逐块配色 groups').onChange(() => build());
+		fGeo.add(p, 'size', 0.4, 3, 0.05).name('size').onChange(geoOn);
+		fGeo.add(p, 'depth', 0, 0.6, 0.01).name('depth').onChange(geoOn);
+		fGeo.add(p, 'bevel', 0, 0.02, 0.001).name('bevel').onChange(geoOn);
+		const bevelSegCtrl = fGeo.add(p, 'bevelSegments', 1, 8, 1).name('bevelSegments').onChange(geoOn);
+		fGeo.add(p, 'smooth', 0, 3, 1).name('smooth').onChange(geoOn);
+		fGeo.add(p, 'simplify', 0, 2, 0.05).name('simplify').onChange(geoOn);
+		fGeo.add(p, 'threshold', 0.05, 0.95, 0.05).name('threshold').onChange(geoOn);
+		fGeo.add(p, 'precision', 128, 1024, 32).name('precision').onChange(geoOn);
+		fGeo.add(p, 'tint').name('groups (per-contour colours)').onChange(() => build());
 
-		const fScene = gui.addFolder('场景');
-		fScene.add(p, 'wire').name('模型线框').onChange((v) => {
+		const fScene = gui.addFolder('Scene');
+		fScene.add(p, 'wire').name('wireframe').onChange((v) => {
 			frontMat.wireframe = sideMat.wireframe = flatMat.wireframe = mirrorMat.wireframe = v;
 			tintMats.concat(tintMirrorMats).forEach((m) => { m.wireframe = v; });
 		});
 		const setTex = (v) => [frontMat, sideMat, flatMat].forEach((m) => { m.map = v ? tex : null; m.needsUpdate = true; });
-		// 每字配色：拆成多个字几何，一个字一个材质，轮着用这套色
+		// Per-contour colours: split into one geometry per contour and cycle through this palette
 		const PALETTE = [0xff5d73, 0xffc857, 0x4ad991, 0x5aa9ff, 0xc792ff, 0xff9f6e];
 		const tintMats = PALETTE.map((c) => new THREE.MeshPhongMaterial({ color: c, flatShading: true, shininess: 36, specular: 0x222222 }));
 		const matAt = (i) => tintMats[i % tintMats.length];
-		// 倒影用同色半透明，不然彩色的字下面会拖一条白影
+		// The reflection reuses the same colour at low opacity, otherwise coloured glyphs drag a white smear
 		const tintMirrorMats = PALETTE.map((c) => new THREE.MeshPhongMaterial({
 			color: c, flatShading: true, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide
 		}));
-		fScene.add(p, 'tex').name('棋盘贴图（看 UV）').onChange(setTex);
+		fScene.add(p, 'tex').name('checker map (UVs)').onChange(setTex);
 		setTex(p.tex);
-		fScene.add(p, 'reflect').name('镜面倒影').onChange((v) => { if (mirror) mirror.visible = v; });
-		fScene.add(p, 'auto').name('参数自动生效');
-		fScene.add(p, 'spin').name('缓慢自转').onChange((v) => { controls.autoRotate = v; });
+		fScene.add(p, 'reflect').name('reflection').onChange((v) => { if (mirror) mirror.visible = v; });
+		fScene.add(p, 'spin').name('auto rotate').onChange((v) => { controls.autoRotate = v; });
 
-		gui.add({ f: resetAll }, 'f').name('重置');
+		gui.add({ f: resetAll }, 'f').name('reset');
 
-		// 一键回默认：参数、画布、材质开关、视角全复位
+		// Reset everything: parameters, pad, material toggles and camera
 		function resetAll() {
 			Object.assign(p, DEFAULTS);
-			syncTextCtrl();
+			syncTextRow();
 			gui.controllersRecursive().forEach((c) => c.updateDisplay());
 			controls.autoRotate = p.spin;
 			bevelSegCtrl.show(p.bevel > 0);
@@ -240,8 +252,9 @@
 		}
 
 		if (innerWidth < 821) gui.close();
+		syncTextRow();
 
-		/* ---------- 画布 ---------- */
+		/* ---------- pad ---------- */
 		let drawing = false, mode = 'brush', last = null, dirty = false;
 		const pos = (e) => {
 			const r = pad.getBoundingClientRect();
@@ -293,7 +306,7 @@
 		const FACE = `"PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
 		const label = () => p.text || 'threejs';
 
-		// 挖洞：把这块区域擦成透明，绕向不影响结果
+		// Punch a hole by erasing the region to transparent; winding order does not matter
 		function hole(fn) {
 			ctx.save();
 			ctx.globalCompositeOperation = 'destination-out';
@@ -301,12 +314,12 @@
 			ctx.restore();
 		}
 
-		// 清空后按「内容」重画整张画布
+		// Clear the pad and redraw it from the current Content
 		function redraw() {
 			ctx.clearRect(0, 0, pad.width, pad.height);
 			paint();
-			if (p.source === '组合') drawCombo();
-			else if (p.source === '文字') drawText();
+			if (p.source === 'Combo') drawCombo();
+			else if (p.source === 'Text') drawText();
 			else paintShape(KEY[p.source], cx0, cy0, Math.max(0.3, p.font / 120));
 		}
 
@@ -316,20 +329,20 @@
 			touch();
 		}
 
-		// 组合：3×3 网格，七个图形 + 两段文字，从左到右、从上到下排开
+		// Combo: a 3x3 grid holding seven shapes plus two strings, left to right, top to bottom
 		function drawCombo() {
 			const cols = 3, cell = S / cols;
 			const shapes = ['gear', 'ring', 'star', 'bolt', 'heart', 'arrow', 'smile'];
 			shapes.forEach((name, i) => {
 				paintShape(name, cell * ((i % cols) + 0.5), cell * (Math.floor(i / cols) + 0.5), 0.34);
 			});
-			[label(), '中文'].forEach((t, i) => {
+			[label(), '3D'].forEach((t, i) => {
 				const k = i + shapes.length;
 				drawText(t, cell * ((k % cols) + 0.5), cell * (Math.floor(k / cols) + 0.5), Math.round(cell * 0.5), cell * 0.8);
 			});
 		}
 
-		// room 给定时按可用宽度自动缩字号
+		// When room is given, shrink the font until it fits that width
 		function drawText(t = label(), x = cx0, y = cy0, px = p.font, room = 0) {
 			paint();
 			ctx.textAlign = 'center';
@@ -346,7 +359,7 @@
 			ctx.fillText(t, x, y);
 		}
 
-		/* ---------- 预设图形 ---------- */
+		/* ---------- preset shapes ---------- */
 		const S = pad.width;
 		const cx0 = S / 2, cy0 = S / 2;
 
@@ -425,9 +438,9 @@
 
 		SHAPES.smile.self = true;
 
-		const KEY = { 齿轮: 'gear', 圆环: 'ring', 五角星: 'star', 闪电: 'bolt', 心形: 'heart', 箭头: 'arrow', 笑脸: 'smile' };
+		const KEY = { Gear: 'gear', Ring: 'ring', Star: 'star', Bolt: 'bolt', Heart: 'heart', Arrow: 'arrow', Smile: 'smile' };
 
-		// 单个图形的唯一画法：中心挪到 (x, y)、按 k 缩放，自绘的图形自己填
+		// The only place a shape is painted: move its centre to (x, y), scale by k, let self-filling shapes fill themselves
 		function paintShape(name, x, y, k) {
 			const fn = SHAPES[name];
 			ctx.save();
@@ -439,15 +452,14 @@
 			ctx.restore();
 		}
 
-		/* ---------- 重建 ---------- */
+		/* ---------- rebuild ---------- */
 		let timer = 0;
 		function schedule(ms) {
 			clearTimeout(timer);
-			if (!p.auto) return;
 			timer = setTimeout(build, ms);
 		}
 
-		// 画布内容变了：重建 + 需要时重新取景
+		// The pad changed: rebuild, and reframe if the content revision moved
 		function touch() {
 			contentRev++;
 			build();
@@ -467,15 +479,15 @@
 				groups: !!p.tint
 			};
 			let built, geo, parts = null;
-			// 文字直接传字符串，拆出来才是「一字一个」而不是按笔画碎
-			const src = p.tint && p.source === '文字' && !dirty ? p.text : pad;
+			// Pass the string straight through, so groups split per glyph instead of per stroke
+			const src = p.tint && p.source === 'Text' && !dirty ? p.text : pad;
 			built = new CanvasExtrudeGeometry(src, opts);
-			// groups 为 true 时返回几何数组；倒影仍用合并版
+			// With groups the constructor returns an array; the reflection still uses the merged build
 			parts = Array.isArray(built) ? built : null;
 			geo = parts ? new CanvasExtrudeGeometry(src, Object.assign({}, opts, { groups: false })) : built;
 
 			if ((parts && !parts.length) || (!parts && geo.attributes.position.count === 0)) {
-				$('stats').textContent = '画布是空的 — 画点什么';
+				$('stats').textContent = 'Pad is empty — draw something';
 				return;
 			}
 
@@ -491,7 +503,7 @@
 			}
 			group.add(mesh);
 
-			// 倒影：翻转一份压暗；拆字时用同色半透明，跟着一起变
+			// Reflection: a flipped copy, dimmed; the split build reuses the glyph colours at low opacity
 			if (parts) {
 				const mg = new THREE.Group();
 				parts.forEach((g, i) => mg.add(new THREE.Mesh(g, tintMirrorMats[i % tintMirrorMats.length])));
@@ -504,14 +516,14 @@
 			mirror.visible = p.reflect;
 			group.add(mirror);
 
-			// 只有画布内容变了才重新取景：拖参数时相机不动，尺寸变化才看得出来
+			// Only reframe when the content changed, so the camera stays put while parameters are dragged
 			if (contentRev !== framedRev) { frame(false); framedRev = contentRev; }
 
 			const tri = geo.index ? geo.index.count / 3 : geo.getAttribute('position').count / 3;
-			$('stats').textContent = `${Math.round(tri).toLocaleString()} 面 · ${geo.userData.points} 轮廓点 · ${Math.round(performance.now() - t0)} ms`;
+			$('stats').textContent = `${Math.round(tri).toLocaleString()}  tris · ${geo.userData.points}  contour points · ${Math.round(performance.now() - t0)} ms`;
 		}
 
-		// 保持当前观察方向取景，避免重新转回默认角度
+		// Reframe along the current viewing direction instead of snapping back to the default angle
 		function fitDistance() {
 			const box = new THREE.Box3().setFromObject(mesh);
 			const s = box.getSize(new THREE.Vector3());
@@ -550,7 +562,7 @@
 		onResize();
 		window.addEventListener('resize', () => { onResize(); });
 
-		/* ---------- 首发内容 ---------- */
+		/* ---------- first content ---------- */
 		(function seed() {
 			drawCombo();
 			controls.autoRotate = p.spin;
