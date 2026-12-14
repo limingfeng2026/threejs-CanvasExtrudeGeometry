@@ -86,11 +86,7 @@ Only the **alpha** channel is read: paint in any colour you like, but the canvas
 | `font` | system sans 700 | Font shorthand. Only the `px` part is overridden by `precision`. |
 | `size` | `1` | World-space height of the content, measured from the contour bounds, not the canvas size. |
 | `depth` | `0.2` | Extrusion depth. `0` gives a flat, double-sided sheet. |
-| `precision` | auto | Glyph raster px. Leave it out and it is derived per line: sharpest px the pixel budget allows. Higher is smoother and slower. |
-| `autoPrecision` | `true` | Derive `precision` from the text instead of using a fixed number. |
-| `perGlyph` | `'auto'` | `'auto'` re-rasterises each glyph when a line cannot keep strokes above `minGlyphPx`; `false` always traces the whole line; `true` always goes per glyph. |
-| `minGlyphPx` | `96` | Minimum glyph height in traced pixels. Below this, `perGlyph: 'auto'` switches to per-glyph rasters. |
-| `maxPrecision` | `1024` | Ceiling for the auto-derived `precision`. |
+| `precision` | derived | Glyph raster px. Leave it out and each line gets the sharpest px its 900k-pixel canvas budget allows; pass a number to pin it. Higher is smoother and slower. |
 | `simplify` | `0.5` | Contour simplification tolerance. Raise it for shaky hand-drawn lines. |
 | `smooth` | `0` | Contour smoothing iterations. |
 | `bevel` | `0` | Bevel size. `0` means no bevel. |
@@ -99,19 +95,14 @@ Only the **alpha** channel is read: paint in any colour you like, but the canvas
 | `lineHeight` | `1.45` | Line advance for multi-line text. |
 | `threshold` | `0.5` | Alpha threshold. Lower it to keep thin strokes. |
 
-Small text is a raster problem, not a parameter problem: glyphs are traced from pixels, so a long line squeezed into the canvas budget loses stroke detail. Two things happen automatically.
-
-1. **Precision is derived per line.** `sharpPx()` measures the string and returns the sharpest px that still fits the 900k-pixel budget, so short text gets more detail than the default ever did.
-2. **Long lines fall back to per-glyph rasters.** When that px would leave glyphs under `minGlyphPx` tall, the line is rasterised one character at a time (each with its own full-resolution canvas) and then merged. You still get **one** `BufferGeometry` — the split is an internal detail, reported as `geometry.userData.mode === 'per-glyph'`.
+Small text is a raster problem, not a parameter problem: glyphs are traced from pixels, so a long line squeezed into the canvas budget loses stroke detail. `precision` is therefore derived per line — `sharpPx()` measures the string and returns the sharpest px that still fits the 900k-pixel budget, capped at 1024. Short text gets more detail than a fixed default ever did; long text stays inside the budget instead of allocating a canvas that never gets traced properly.
 
 ```js
 const geo = new CanvasExtrudeGeometry('The quick brown fox jumps over the lazy dog');
-geo.userData.mode;        // 'per-glyph' — traced per character, merged into one geometry
-geo.userData.precision;   // px actually used
-geo.parameters;           // same as before
+geo.userData.precision;  // px actually used
 ```
 
-Pass `{ perGlyph: false }` to keep the old single-canvas behaviour, or `{ perGlyph: true }` to force the split.
+Pass `precision` explicitly to pin it; the budget can still lower it for very long strings, because the alternative is a canvas too large to trace.
 
 With `groups: true` the constructor returns `Geometry[]`; assemble them with a `THREE.Group` or a material array. Otherwise you get one `BufferGeometry`, and its `geometry.groups` already splits the contours into material slots, so a material array colours it per contour.
 

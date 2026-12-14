@@ -179,30 +179,24 @@ test('passing the wrong thing throws', () => {
 	assert.throws(() => new CanvasExtrudeGeometry(null), /string|canvas/);
 	assert.throws(() => new CanvasExtrudeGeometry({}), /string|canvas/);
 });
-test('short text stays on the whole-line path and reports its px', () => {
-	const geo = new CanvasExtrudeGeometry('Hi');
-	assert.ok(!Array.isArray(geo));
-	assert.equal(geo.userData.mode, 'line');
-	assert.ok(geo.userData.precision >= 64, 'px should be reported, got ' + geo.userData.precision);
-	assert.ok(geo.userData.glyphPx > 96, 'glyph px should be plentiful, got ' + geo.userData.glyphPx);
+test('precision is derived from the text when it is not passed', () => {
+	const plain = new CanvasExtrudeGeometry('888888888888888888888888888888888888888888');
+	assert.ok(!Array.isArray(plain));
+	assert.ok(plain.userData.precision >= 64 && plain.userData.precision <= 1024, 'px ' + plain.userData.precision);
+	assert.ok(triCount(plain) > 0);
+	// A line only gets cheaper in pixels as it grows, never sharper.
+	const longer = new CanvasExtrudeGeometry('888888888888888888888888888888888888888888888888888888888888888888');
+	assert.ok(longer.userData.precision <= plain.userData.precision, 'longer line should not gain px');
 });
 
-test('a long line falls back to per-glyph rasters but still returns one geometry', () => {
-	const s = 'The quick brown fox jumps over the lazy dog and keeps running into the night';
-	const dense = new CanvasExtrudeGeometry(s);
-	assert.ok(!Array.isArray(dense), 'still a single geometry');
-	assert.equal(dense.type, 'CanvasExtrudeGeometry');
-	assert.equal(dense.userData.mode, 'per-glyph');
-	assert.ok(triCount(dense) > 0);
-	const flat = new CanvasExtrudeGeometry(s, { perGlyph: false });
-	assert.equal(flat.userData.mode, 'line');
-	assert.ok(triCount(dense) > triCount(flat), 'per-glyph should trace more detail');
-	assert.ok(dense.userData.points > flat.userData.points);
+test('an explicit precision still wins over the derived one', () => {
+	const a = new CanvasExtrudeGeometry('Extrude', { precision: 128 });
+	assert.equal(a.userData.precision, 128);
 });
 
 test('groups still returns the per-glyph array', () => {
 	const parts = new CanvasExtrudeGeometry('Hi', { groups: true });
 	assert.ok(Array.isArray(parts));
 	assert.equal(parts.length, 2);
-	parts.forEach((g) => assert.equal(g.userData.mode, 'per-glyph'));
+	parts.forEach((g) => assert.ok(triCount(g) > 0));
 });

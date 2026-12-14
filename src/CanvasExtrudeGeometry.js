@@ -182,6 +182,9 @@ function measureCanvas() {
 
 const PIXEL_BUDGET = 900000;
 
+// Ceiling for the derived px: more than this stops paying for itself on a 900k-pixel canvas.
+const AUTO_PRECISION = 1024;
+
 // Canvas box the raster would need for this text at a given glyph px.
 function boxAt(text, px, font) {
 	const pad = Math.round(px * 0.16) + 2;
@@ -193,13 +196,12 @@ function boxAt(text, px, font) {
 }
 
 // Largest glyph px that still fits the pixel budget for this text.
-function sharpPx(text, want, font, maxPx) {
-	const cap = Math.min(maxPx, Math.max(64, want));
+function sharpPx(text, want, font, allowRaise) {
+	const cap = Math.max(64, want);
 	if (boxAt(text, cap, font).area <= PIXEL_BUDGET) {
+		if (!allowRaise || cap >= AUTO_PRECISION) return cap;
 		// Short text can afford more detail than the caller asked for.
-		let lo = cap, hi = maxPx;
-		if (hi <= lo) return cap;
-		let best = cap;
+		let lo = cap, hi = AUTO_PRECISION, best = cap;
 		while (lo <= hi) {
 			const mid = (lo + hi) >> 1;
 			if (boxAt(text, mid, font).area <= PIXEL_BUDGET) { best = mid; lo = mid + 1; } else hi = mid - 1;
@@ -222,7 +224,8 @@ function fontAt(font, px) {
 
 // Canvas area grows with text length; thin out the density when it blows the pixel budget.
 function renderTextCanvas(text, opt) {
-	const px = sharpPx(text, opt.precision, opt.font, opt.precision);
+	const auto = opt.precision == null;
+	const px = sharpPx(text, auto ? AUTO_PRECISION : opt.precision, opt.font, auto);
 	const pad = Math.round(px * 0.16) + 2;
 	const probe = measureCanvas();
 	probe.font = fontAt(opt.font, px);
@@ -347,11 +350,6 @@ function norm(o) {
 		size: o.size == null ? 1 : o.size,
 		depth: o.depth == null ? 0.2 : o.depth,
 		precision: o.precision == null ? null : Math.max(64, +o.precision || 640),
-		// Auto: derive the sharpest px per line, and fall back to per-glyph rasters when a line would blur.
-		autoPrecision: o.autoPrecision !== false,
-		perGlyph: o.perGlyph == null ? 'auto' : o.perGlyph,
-		minGlyphPx: o.minGlyphPx == null ? 96 : Math.max(16, +o.minGlyphPx || 96),
-		maxPrecision: o.maxPrecision == null ? 1024 : Math.min(4096, Math.max(64, +o.maxPrecision || 1024)),
 		simplify: o.simplify == null ? 0.5 : o.simplify,
 		smooth: o.smooth == null ? 0 : o.smooth,
 		bevel: o.bevel == null ? 0 : o.bevel,
@@ -531,7 +529,7 @@ function boundsOf(list) {
 
 // One geometry per character, laid out along the line. Shared by groups:true and the auto fallback.
 function perGlyphLine(line, li, o, list) {
-	const px = o.precision || 640;
+	const px = o.precision || AUTO_PRECISION;
 	const ctx = measureCanvas();
 	// Measure at the same px the glyphs are rasterized at, otherwise advances and glyph size disagree.
 	ctx.font = fontAt(o.font, px);
@@ -589,64 +587,39 @@ function perGlyphLine(line, li, o, list) {
 	});
 }
 
-// Whole line, or per-glyph when that is the only way to keep strokes above minGlyphPx.
-function planForLine(line, o) {
-	const want = o.precision == null ? o.maxPrecision : o.precision;
-	const px = sharpPx(line, o.autoPrecision ? want : (o.precision || 640), o.font, o.autoPrecision ? o.maxPrecision : Math.max(want, 64));
-	const glyphPx = px * 0.7;
-	const auto = o.perGlyph === 'auto' || o.perGlyph === true;
-	if (auto && glyphPx < o.minGlyphPx) return { mode: 'glyph', px: o.precision || 640, glyphPx: px * 0.7 };
-	return { mode: 'line', px, glyphPx };
-}
-
 function textGeometry(str, o) {
 	const lines = String(str).split('\n');
 	const list = [];
-	const stats = { mode: 'line', precision: 0, glyphPx: Infinity };
+	const px = [];
 	if (o.groups) {
 		lines.forEach((line, li) => perGlyphLine(line, li, o, list));
 	} else {
-		let per = 0;
 		lines.forEach((line, li) => {
 			if (!line.trim()) return;
-			const plan = planForLine(line, o);
-			stats.precision = Math.max(stats.precision, plan.px);
-			stats.glyphPx = Math.min(stats.glyphPx, plan.glyphPx);
-			if (plan.mode === 'glyph') {
-				per++;
-				perGlyphLine(line, li, Object.assign({}, o, { precision: plan.px }), list);
-				return;
-			}
-			const lo = Object.assign({}, o, { precision: plan.px });
-			const r = renderTextCanvas(line, lo);
-			const out = outlinesFromCanvas(r.cv, lo);
+			const r = renderTextCanvas(line, o);
+			const out = outlinesFromCanvas(r.cv, o);
 			if (!out) return;
-			const g = geometryOf(out, lo);
+			px.push(r.px);
+			const g = geometryOf(out, o);
 			if (li) g.translate(0, -li * o.size * o.lineHeight, 0);
 			list.push(g);
 		});
-		if (per) stats.mode = 'per-glyph';
 	}
-	const info = {
-		lines: lines.length,
-		mode: o.groups ? 'per-glyph' : stats.mode,
-		precision: stats.precision || (o.precision || 0),
-		glyphPx: Number.isFinite(stats.glyphPx) ? Math.round(stats.glyphPx) : 0
-	};
 	if (o.groups) {
-		list.forEach((g) => Object.assign(g.userData, { lines: lines.length, mode: 'per-glyph' }));
+		list.forEach((g) => { g.userData.lines = lines.length; });
 		return list;
 	}
 	if (!list.length) return emptyGeometry(o);
 	const geo = mergeGeometries(list);
-	// Per-glyph parts each carry their own stats, so add them up for the merged result.
 	const agg = list.reduce((a, g) => {
 		a.points += g.userData.points || 0;
 		a.rings += g.userData.rings || 0;
 		return a;
 	}, { points: 0, rings: 0 });
 	const b = boundsOf([geo]);
-	geo.userData = Object.assign({}, info, {
+	geo.userData = Object.assign({}, {
+		lines: lines.length,
+		precision: px.length ? Math.min.apply(null, px) : 0,
 		points: agg.points,
 		rings: agg.rings,
 		width: b.maxX - b.minX,
