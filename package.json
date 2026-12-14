@@ -1,6 +1,6 @@
 {
 	"name": "three-canvas-extrude",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Turn anything you draw on a canvas into extruded three.js geometry — text (Chinese included), icons, hand-drawn shapes. No font files, no typeface.json.",
 	"type": "module",
 	"main": "./dist/three-canvas-extrude.esm.js",
@@ -38,10 +38,12 @@
 		"three": ">=0.150.0"
 	},
 	"scripts": {
+		"build": "esbuild src/CanvasExtrudeGeometry.js --bundle --format=esm --external:three --outfile=dist/three-canvas-extrude.esm.js && esbuild src/CanvasExtrudeGeometry.js --bundle --format=esm --minify --external:three --outfile=dist/three-canvas-extrude.min.esm.js && esbuild build/umd-entry.js --bundle --format=iife --alias:three=./build/three-global.js --outfile=dist/three-canvas-extrude.js && esbuild build/umd-entry.js --bundle --format=iife --minify --alias:three=./build/three-global.js --outfile=dist/three-canvas-extrude.min.js",
 		"test": "node --test test/geometry.test.js"
 	},
 	"devDependencies": {
 		"@napi-rs/canvas": "^1.2.1",
+		"esbuild": "^0.28.2",
 		"three": "^0.187.0"
 	},
 	"license": "MIT",

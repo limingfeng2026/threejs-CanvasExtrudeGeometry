@@ -520,7 +520,8 @@
 			if (contentRev !== framedRev) { frame(false); framedRev = contentRev; }
 
 			const tri = geo.index ? geo.index.count / 3 : geo.getAttribute('position').count / 3;
-			$('stats').textContent = `${Math.round(tri).toLocaleString()}  tris · ${geo.userData.points}  contour points · ${Math.round(performance.now() - t0)} ms`;
+			const how = geo.userData.mode === 'per-glyph' ? ' · per-glyph' : '';
+			$('stats').textContent = `${Math.round(tri).toLocaleString()}  tris · ${geo.userData.points}  contour points${how} · ${Math.round(performance.now() - t0)} ms`;
 		}
 
 		// Reframe along the current viewing direction instead of snapping back to the default angle
