@@ -12,17 +12,47 @@
 
 ## 安装
 
+### npm
+
 ```bash
 npm install three-canvas-extrude three
 ```
 
-或者直接拿 `dist/` 里的文件，或者把 `src/CanvasExtrudeGeometry.js` 拷进项目——它只依赖 `three`。
+`three` 是 peer 依赖（`>= 0.150`），请自己装一份，别让项目里出现两个 three 实例。
+
+Vite / Webpack / Rollup 这类打包器直接用 ESM，包名就能引：
+
+```js
+import * as THREE from 'three';
+import { CanvasExtrudeGeometry } from 'three-canvas-extrude';
+
+const geo = new CanvasExtrudeGeometry('你好 Three.js', { size: 1.2, depth: 0.2 });
+```
+
+想改插件源码本身，可以绕过构建产物直接引源文件：`three-canvas-extrude/src`。
+
+### CDN / 直接 `<script>`
+
+不打包的页面用 UMD 构建，全局变量 `CanvasExtrudeGeometry`，从 `globalThis.THREE` 取 three：
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three-canvas-extrude/dist/three-canvas-extrude.min.js"></script>
+<script>
+  const geo = new CanvasExtrudeGeometry('你好', { depth: 0.2 });
+  scene.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffff })));
+</script>
+```
+
+### 手抄
+
+不想装包也不想用 CDN，就把 `src/CanvasExtrudeGeometry.js` 拷进项目，或者拿 `dist/` 里的两个文件——它唯一的依赖是 `three`。
 
 ## 用法
 
 ```js
 import * as THREE from 'three';
-import { CanvasExtrudeGeometry } from './src/CanvasExtrudeGeometry.js';
+import { CanvasExtrudeGeometry } from 'three-canvas-extrude';
 
 // 1. 直接传字符串
 const geo = new CanvasExtrudeGeometry('threejs', { size: 1.6, depth: 0.16, bevel: 0.01 });
