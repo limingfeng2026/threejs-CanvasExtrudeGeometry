@@ -1,0 +1,43 @@
+{
+	"name": "three-canvas-extrude",
+	"version": "7.4.2",
+	"description": "Turn anything you draw on a canvas into extruded three.js geometry — text (Chinese included), icons, hand-drawn shapes. No font files, no typeface.json.",
+	"type": "module",
+	"main": "./dist/three-canvas-extrude.esm.js",
+	"module": "./dist/three-canvas-extrude.esm.js",
+	"exports": {
+		".": {
+			"import": "./dist/three-canvas-extrude.esm.js",
+			"default": "./dist/three-canvas-extrude.esm.js"
+		},
+		"./src": "./src/CanvasExtrudeGeometry.js"
+	},
+	"files": [
+		"src",
+		"dist",
+		"README.md",
+		"LICENSE"
+	],
+	"sideEffects": false,
+	"keywords": ["three", "threejs", "geometry", "extrude", "canvas", "text", "textgeometry", "cjk", "chinese", "font", "shape", "icon", "3d"],
+	"peerDependencies": {
+		"three": ">=0.150.0"
+	},
+	"scripts": {
+		"test": "node --test test/geometry.test.js"
+	},
+	"devDependencies": {
+		"@napi-rs/canvas": "^1.2.1",
+		"three": "^0.187.0"
+	},
+	"license": "MIT",
+	"author": "limingfeng2026",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/limingfeng2026/threejs-CanvasExtrudeGeometry.git"
+	},
+	"bugs": {
+		"url": "https://github.com/limingfeng2026/threejs-CanvasExtrudeGeometry/issues"
+	},
+	"homepage": "https://limingfeng2026.github.io/threejs-CanvasExtrudeGeometry/"
+}
